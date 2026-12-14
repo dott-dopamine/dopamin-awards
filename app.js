@@ -7,6 +7,18 @@ const isConfigured = Boolean(
 );
 const sb = isConfigured ? supabase.createClient(cfg.SUPABASE_URL, SUPABASE_KEY) : null;
 
+const DOTT_SUPABASE_KEY = cfg.DOTT_SUPABASE_PUBLISHABLE_KEY || cfg.DOTT_SUPABASE_ANON_KEY;
+const dottConfigured = Boolean(
+  cfg.DOTT_SUPABASE_URL && DOTT_SUPABASE_KEY &&
+  !String(cfg.DOTT_SUPABASE_URL).includes('YOUR_') &&
+  !String(DOTT_SUPABASE_KEY).includes('YOUR_')
+);
+const dottSb = dottConfigured
+  ? supabase.createClient(cfg.DOTT_SUPABASE_URL, DOTT_SUPABASE_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+    })
+  : null;
+
 const ADMIN_AUTH_EMAIL = 'dopamin.admin@example.com';
 const ADMIN_PASSWORD_PREFIX = 'Dopamin!';
 const DEFAULT_QUESTIONS = [
@@ -22,7 +34,7 @@ const els = {
   adminEntry: $('adminEntry'), adminPin: $('adminPin'), loginBtn: $('loginBtn'), backToVoteBtn: $('backToVoteBtn'),
   goVoteBtn: $('goVoteBtn'), logoutBtn: $('logoutBtn'), ceremonyBtn: $('ceremonyBtn'),
   newAwardName: $('newAwardName'), newQuestion: $('newQuestion'), addQuestionBtn: $('addQuestionBtn'), questionList: $('questionList'),
-  memberBulkInput: $('memberBulkInput'), saveMembersBtn: $('saveMembersBtn'),
+  syncMembersBtn: $('syncMembersBtn'), memberSyncStatus: $('memberSyncStatus'),
   memberPreviewList: $('memberPreviewList'), memberCountBadge: $('memberCountBadge'), memberCountText: $('memberCountText'),
   resultsList: $('resultsList'), toast: $('toast'), closedNotice: $('closedNotice'), voteContent: $('voteContent'),
   voteCountBadge: $('voteCountBadge'), toggleVotingBtn: $('toggleVotingBtn'), toggleRepeatBtn: $('toggleRepeatBtn'),
@@ -45,6 +57,7 @@ let ceremonyIndex = 0;
 let ceremonyRevealed = false;
 let ceremonyIntroMode = true;
 let routeToken = 0;
+let memberAutoSyncDone = false;
 
 function escapeHtml(str = '') {
   return String(str).replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
@@ -185,7 +198,7 @@ function renderVote() {
     return;
   }
   if (!publicMembers.length) {
-    els.voteForm.innerHTML = '<div class="card empty">등록된 회원 명단이 아직 없어요. 관리자 페이지에서 회원 명단을 먼저 저장해주세요.</div>';
+    els.voteForm.innerHTML = '<div class="card empty">DOTT 회원 명단이 아직 동기화되지 않았어요. 관리자 페이지에서 DOTT 명단을 새로고침해주세요.</div>';
     els.submitBtn.disabled = true;
     return;
   }
@@ -209,7 +222,7 @@ function renderVote() {
 async function submitVote() {
   if (!requireConfigured()) return;
   if (!settings.voting_open) return showToast('현재 투표가 마감되어 있어요.');
-  if (!publicMembers.length) return showToast('등록된 회원 명단이 없어요. 관리자에게 먼저 등록을 요청해주세요.');
+  if (!publicMembers.length) return showToast('DOTT 회원 명단이 아직 동기화되지 않았어요. 관리자에게 명단 새로고침을 요청해주세요.');
 
   const voterInput = els.voterName.value.trim();
   if (!voterInput) return showToast('먼저 내 이름을 입력해주세요.');
@@ -286,6 +299,91 @@ async function login() {
   goTo('admin');
 }
 
+async function fetchDottActiveMembers() {
+  if (!dottSb) throw new Error('DOTT_NOT_CONFIGURED');
+  const { data, error } = await dottSb.rpc('dott_awards_active_members');
+  if (error) throw error;
+  const unique = [];
+  const seen = new Set();
+  (data || []).forEach(row => {
+    const name = String(row?.name || '').trim().replace(/\s+/g, '');
+    const key = normalizeName(name);
+    if (!name || seen.has(key)) return;
+    seen.add(key);
+    unique.push(name);
+  });
+  return unique.sort((a, b) => a.localeCompare(b, 'ko'));
+}
+
+function sameMemberNames(currentRows, nextNames) {
+  const a = currentRows.map(x => normalizeName(x.name)).sort();
+  const b = nextNames.map(normalizeName).sort();
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+async function syncMembersFromDott({ silent = false, reload = true } = {}) {
+  if (!dottSb) {
+    if (els.memberSyncStatus) {
+      els.memberSyncStatus.textContent = 'DOTT 연결 설정을 확인해주세요.';
+      els.memberSyncStatus.className = 'member-sync-status error';
+    }
+    if (!silent) showToast('DOTT 회원명단 연결 설정을 확인해주세요.');
+    return false;
+  }
+
+  if (els.syncMembersBtn) setBusy(els.syncMembersBtn, true, '동기화 중...', 'DOTT 명단 새로고침');
+  try {
+    const names = await fetchDottActiveMembers();
+    if (!names.length) throw new Error('DOTT_EMPTY_MEMBERS');
+
+    if (!sameMemberNames(adminMembers, names)) {
+      const currentByKey = new Map(adminMembers.map(row => [normalizeName(row.name), row]));
+      const nextKeySet = new Set(names.map(normalizeName));
+
+      const toInsert = names
+        .filter(name => !currentByKey.has(normalizeName(name)))
+        .map((name, index) => ({ name, sort_order: adminMembers.length + index + 1, is_active: true }));
+
+      if (toInsert.length) {
+        const { error } = await sb.from('awards_members').insert(toInsert);
+        if (error) throw error;
+      }
+
+      const staleIds = adminMembers
+        .filter(row => !nextKeySet.has(normalizeName(row.name)))
+        .map(row => row.id);
+
+      if (staleIds.length) {
+        const { error } = await sb.from('awards_members').delete().in('id', staleIds);
+        if (error) throw error;
+      }
+    }
+
+    const { data, error } = await sb.from('awards_members').select('*').order('name', { ascending: true });
+    if (error) throw error;
+    adminMembers = data || [];
+
+    if (reload) renderAdmin();
+
+    if (els.memberSyncStatus) {
+      els.memberSyncStatus.textContent = `DOTT 출석관리와 동기화됨 · 활동중 ${adminMembers.length}명`;
+      els.memberSyncStatus.className = 'member-sync-status ok';
+    }
+    if (!silent) showToast(`DOTT 회원 ${adminMembers.length}명을 동기화했어요.`);
+    return true;
+  } catch (error) {
+    console.error(error);
+    if (els.memberSyncStatus) {
+      els.memberSyncStatus.textContent = 'DOTT 회원 명단을 불러오거나 반영하지 못했어요.';
+      els.memberSyncStatus.className = 'member-sync-status error';
+    }
+    if (!silent) showToast('DOTT 회원명단 동기화에 실패했어요.');
+    return false;
+  } finally {
+    if (els.syncMembersBtn) setBusy(els.syncMembersBtn, false, '동기화 중...', 'DOTT 명단 새로고침');
+  }
+}
+
 async function loadAdminData() {
   if (!requireConfigured()) return false;
   const [qRes, sRes, memberRes, subRes, aRes] = await Promise.all([
@@ -306,6 +404,12 @@ async function loadAdminData() {
   adminMembers = memberRes.data || [];
   adminSubmissions = subRes.data || [];
   adminAnswers = aRes.data || [];
+
+  if (!memberAutoSyncDone) {
+    memberAutoSyncDone = true;
+    await syncMembersFromDott({ silent: true, reload: false });
+  }
+
   renderAdmin();
   return true;
 }
@@ -314,7 +418,6 @@ function renderAdmin() {
   els.voteCountBadge.textContent = adminSubmissions.length;
   els.memberCountBadge.textContent = adminMembers.length;
   els.memberCountText.textContent = `${adminMembers.length}명`;
-  if (els.memberBulkInput) els.memberBulkInput.value = adminMembers.map(m => m.name).join('\n');
   els.toggleVotingBtn.textContent = settings.voting_open ? '투표 마감하기' : '투표 다시 열기';
   els.toggleVotingBtn.className = settings.voting_open ? 'danger small' : 'primary small';
   els.toggleRepeatBtn.textContent = settings.allow_repeat_nominee ? '현재: 허용' : '현재: 금지';
@@ -389,42 +492,6 @@ function renderMemberPreview() {
     chip.textContent = member.name;
     els.memberPreviewList.appendChild(chip);
   });
-}
-
-async function saveMembers() {
-  const raw = els.memberBulkInput.value || '';
-  const pieces = raw.split(/\r?\n/).map(v => v.trim()).filter(Boolean);
-  const unique = [];
-  const seen = new Set();
-
-  for (const name of pieces) {
-    const normalized = normalizeName(name);
-    if (!normalized) continue;
-    if (seen.has(normalized)) continue;
-    seen.add(normalized);
-    unique.push(name.replace(/\s+/g, ''));
-  }
-
-  if (!unique.length) return showToast('회원 이름을 한 명 이상 입력해주세요.');
-  if (!confirm(`회원 명단을 ${unique.length}명으로 저장할까요? 기존 명단은 새 명단으로 교체됩니다.`)) return;
-
-  setBusy(els.saveMembersBtn, true, '저장 중...', '명단 저장');
-  const delRes = await sb.from('awards_members').delete().gte('id', 0);
-  if (delRes.error) {
-    console.error(delRes.error);
-    setBusy(els.saveMembersBtn, false, '저장 중...', '명단 저장');
-    return showToast('기존 명단을 지우지 못했어요.');
-  }
-
-  const rows = unique.map((name, index) => ({ name, sort_order: index + 1, is_active: true }));
-  const insRes = await sb.from('awards_members').insert(rows);
-  setBusy(els.saveMembersBtn, false, '저장 중...', '명단 저장');
-  if (insRes.error) {
-    console.error(insRes.error);
-    return showToast('회원 명단을 저장하지 못했어요.');
-  }
-  await loadAdminData();
-  showToast(`회원 명단 ${unique.length}명을 저장했어요.`);
 }
 
 async function moveQuestion(id, dir) {
@@ -629,7 +696,7 @@ els.logoutBtn.onclick = async () => { if (sb) await sb.auth.signOut(); goTo('');
 els.addQuestionBtn.onclick = addQuestion;
 els.newQuestion.addEventListener('keydown', e => { if (e.key === 'Enter') addQuestion(); });
 els.newAwardName.addEventListener('keydown', e => { if (e.key === 'Enter') els.newQuestion.focus(); });
-els.saveMembersBtn.onclick = saveMembers;
+if (els.syncMembersBtn) els.syncMembersBtn.onclick = () => syncMembersFromDott({ silent: false, reload: true });
 els.toggleVotingBtn.onclick = () => updateSetting('voting_open', !settings.voting_open, settings.voting_open ? '투표를 마감했어요.' : '투표를 다시 열었어요.');
 els.toggleRepeatBtn.onclick = () => updateSetting('allow_repeat_nominee', !settings.allow_repeat_nominee, settings.allow_repeat_nominee ? '한 사람 몰아주기를 금지했어요.' : '한 사람 몰아주기를 허용했어요.');
 els.resetVotesBtn.onclick = resetVotes;
