@@ -171,7 +171,7 @@ async function loadPublicData() {
   }
   const [settingsRes, questionsRes, membersRes] = await Promise.all([
     sb.from('awards_settings').select('voting_open,allow_repeat_nominee').eq('id', 1).single(),
-    sb.from('awards_questions').select('id,award_name,title,sort_order,is_active').eq('is_active', true).order('sort_order', { ascending: true }),
+    sb.from('awards_questions').select('id,award_name,title,sort_order,is_active,answer_mode').eq('is_active', true).order('sort_order', { ascending: true }),
     sb.from('awards_members').select('id,name,sort_order,is_active').eq('is_active', true).order('sort_order', { ascending: true }).order('name', { ascending: true })
   ]);
   if (settingsRes.error || questionsRes.error || membersRes.error) {
@@ -207,13 +207,28 @@ function renderVote() {
   publicQuestions.forEach((q, i) => {
     const block = document.createElement('section');
     block.className = 'card question-card';
+    const answerFields = q.answer_mode === 'pair'
+      ? `
+        <div class="pair-answer-grid">
+          <div>
+            <div class="pair-answer-label">첫 번째 사람</div>
+            <div class="autocomplete-wrap"><input class="input answer-input" data-question-id="${q.id}" data-answer-slot="1" type="text" maxlength="30" placeholder="첫 번째 이름 검색" autocomplete="off" spellcheck="false" /><div class="autocomplete-menu hidden"></div></div>
+          </div>
+          <div>
+            <div class="pair-answer-label">두 번째 사람</div>
+            <div class="autocomplete-wrap"><input class="input answer-input" data-question-id="${q.id}" data-answer-slot="2" type="text" maxlength="30" placeholder="두 번째 이름 검색" autocomplete="off" spellcheck="false" /><div class="autocomplete-menu hidden"></div></div>
+          </div>
+        </div>
+        <p class="pair-answer-hint">두 사람을 각각 검색해서 선택해주세요.</p>`
+      : `<div class="autocomplete-wrap"><input class="input answer-input" data-question-id="${q.id}" type="text" maxlength="30" placeholder="이름을 입력하세요. (예: 홍길동 / 성을 포함한 전체 이름)" autocomplete="off" spellcheck="false" /><div class="autocomplete-menu hidden"></div></div>`;
+
     block.innerHTML = `
       <div class="question-topline">
         <div class="q-number">${i + 1}</div>
         <div class="award-chip">${escapeHtml(q.award_name)}</div>
       </div>
       <h3>${escapeHtml(q.title)}</h3>
-      <div class="autocomplete-wrap"><input class="input answer-input" data-question-id="${q.id}" type="text" maxlength="30" placeholder="이름을 입력하세요. (예: 홍길동 / 성을 포함한 전체 이름)" autocomplete="off" spellcheck="false" /><div class="autocomplete-menu hidden"></div></div>`;
+      ${answerFields}`;
     els.voteForm.appendChild(block);
   });
   bindAllMemberAutocompletes();
@@ -230,20 +245,42 @@ async function submitVote() {
   if (!voter) return showToast('내 이름은 등록된 회원 이름으로 정확히 입력해주세요.');
 
   const inputs = [...document.querySelectorAll('.answer-input')];
-  if (!inputs.length) return showToast('등록된 질문이 없어요.');
+  if (!inputs.length || !publicQuestions.length) return showToast('등록된 질문이 없어요.');
 
   const answers = [];
-  for (const input of inputs) {
-    const raw = input.value.trim();
+  const nomineeNames = [];
+
+  for (const q of publicQuestions) {
+    if (q.answer_mode === 'pair') {
+      const firstInput = document.querySelector(`.answer-input[data-question-id="${q.id}"][data-answer-slot="1"]`);
+      const secondInput = document.querySelector(`.answer-input[data-question-id="${q.id}"][data-answer-slot="2"]`);
+      const firstRaw = firstInput?.value.trim() || '';
+      const secondRaw = secondInput?.value.trim() || '';
+
+      if (!firstRaw || !secondRaw) return showToast('브로맨스상은 두 사람을 모두 입력해주세요.');
+
+      const first = canonicalMemberName(firstRaw, publicMembers);
+      const second = canonicalMemberName(secondRaw, publicMembers);
+      if (!first || !second) return showToast('후보 이름은 등록된 회원 이름으로만 입력할 수 있어요.');
+      if (normalizeName(first) === normalizeName(second)) return showToast('브로맨스상은 서로 다른 두 사람을 선택해주세요.');
+
+      const pair = [first, second].sort((a, b) => a.localeCompare(b, 'ko'));
+      answers.push({ question_id: q.id, answer_names: pair });
+      nomineeNames.push(...pair.map(normalizeName));
+      continue;
+    }
+
+    const input = document.querySelector(`.answer-input[data-question-id="${q.id}"]:not([data-answer-slot])`);
+    const raw = input?.value.trim() || '';
     if (!raw) return showToast('모든 질문에 이름을 입력해주세요.');
     const canonical = canonicalMemberName(raw, publicMembers);
     if (!canonical) return showToast('후보 이름은 등록된 회원 이름으로만 입력할 수 있어요.');
-    answers.push({ question_id: input.dataset.questionId, answer_name: canonical });
+    answers.push({ question_id: q.id, answer_name: canonical });
+    nomineeNames.push(normalizeName(canonical));
   }
 
   if (!settings.allow_repeat_nominee) {
-    const names = answers.map(a => normalizeName(a.answer_name));
-    if (new Set(names).size !== names.length) return showToast('이번 투표는 같은 사람에게 여러 상을 줄 수 없어요.');
+    if (new Set(nomineeNames).size !== nomineeNames.length) return showToast('이번 투표는 같은 사람에게 여러 상을 줄 수 없어요.');
   }
 
   setBusy(els.submitBtn, true, '제출 중...', '투표 제출하기');
@@ -255,6 +292,8 @@ async function submitVote() {
     if (m.includes('DUPLICATE_VOTER')) return showToast('이미 투표한 이름이에요.');
     if (m.includes('VOTING_CLOSED')) { await loadPublicData(); return showToast('투표가 마감되었어요.'); }
     if (m.includes('REPEAT_NOMINEE_NOT_ALLOWED')) return showToast('같은 사람에게 여러 상을 줄 수 없어요.');
+    if (m.includes('PAIR_REQUIRES_TWO_MEMBERS')) return showToast('브로맨스상은 두 사람을 모두 선택해주세요.');
+    if (m.includes('PAIR_SAME_MEMBER')) return showToast('브로맨스상은 서로 다른 두 사람을 선택해주세요.');
     if (m.includes('INVALID_VOTER_NAME') || m.includes('INVALID_ANSWER_NAME') || m.includes('UNKNOWN_MEMBER')) return showToast('등록된 회원 이름만 사용할 수 있어요.');
     if (m.includes('ANSWER_COUNT_MISMATCH') || m.includes('INVALID_QUESTION')) { await loadPublicData(); return showToast('질문이 변경됐어요. 다시 확인해서 제출해주세요.'); }
     return showToast('제출 중 오류가 발생했어요.');
@@ -444,7 +483,7 @@ function renderQuestionList() {
       <div class="question-edit stacked-edit">
         <input class="input award-name-input" data-role="awardName" value="${escapeHtml(q.award_name)}" maxlength="40" aria-label="상 이름" />
         <input class="input" data-role="title" value="${escapeHtml(q.title)}" maxlength="100" aria-label="질문" />
-        <span class="status-pill ${q.is_active ? 'on' : 'off'}">${q.is_active ? '노출중' : '숨김'}</span>
+        <span class="status-pill ${q.is_active ? 'on' : 'off'}">${q.is_active ? '노출중' : '숨김'}${q.answer_mode === 'pair' ? ' · 2명 선택' : ''}</span>
       </div>
       <div class="item-actions">
         <button class="ghost" data-action="save">저장</button>
