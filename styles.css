@@ -28,3 +28,9 @@
 .question-card:focus-within,.voter-card:focus-within{z-index:120}
 .autocomplete-wrap{position:relative;z-index:2}
 .autocomplete-menu{z-index:200}
+
+.member-sync-box{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px;border:1px solid var(--line);border-radius:16px;background:#faf9ff}
+.member-sync-status{margin-top:5px;font-size:12px;color:var(--muted);line-height:1.5}
+.member-sync-status.ok{color:var(--success);font-weight:700}
+.member-sync-status.error{color:var(--danger);font-weight:700}
+@media(max-width:720px){.member-sync-box{align-items:stretch;flex-direction:column}.member-sync-box .primary{width:100%}}
