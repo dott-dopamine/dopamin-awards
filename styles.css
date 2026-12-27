@@ -57,3 +57,11 @@
 .ceremony-special-intro .ceremony-question{max-width:700px;word-break:keep-all}
 .ceremony-special-intro .ceremony-start-btn{margin-top:34px}
 @media(max-width:720px){.ceremony-special-intro .ceremony-intro-title{font-size:clamp(36px,8vw,64px)}.ceremony-special-intro .ceremony-start-btn{margin-top:26px}}
+
+/* V14: stable award reveal geometry; only the name text scales when needed. */
+#ceremonyAwardContent .winner-box{width:min(760px,100%);flex-shrink:0;border:1px solid transparent}
+#ceremonyAwardContent .winner-box.locked{border-color:rgba(255,255,255,.12)}
+#ceremonyWinner{width:100%;height:clamp(84px,9vw,96px);display:grid;align-items:safe center;overflow:auto;min-width:0;scrollbar-width:thin}
+#ceremonyWinnerText{display:block;width:100%;min-width:0;line-height:1.05;word-break:keep-all;overflow-wrap:anywhere;text-align:center}
+#ceremonyAwardContent .ceremony-votes{min-height:26px;line-height:26px}
+#revealWinnerBtn{width:min(220px,100%);min-height:56px;flex-shrink:0}

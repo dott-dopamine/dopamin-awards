@@ -795,6 +795,29 @@ function ceremonySlides(items = ceremonyItems()) {
   });
   return slides;
 }
+// Keep the winner slot the same size before and after reveal.
+function fitCeremonyWinner() {
+  const slot = els.ceremonyWinner;
+  const name = $('ceremonyWinnerText');
+  if (!name || !slot.clientWidth || !slot.clientHeight) return;
+  name.style.fontSize = '';
+  const max = Math.floor(parseFloat(getComputedStyle(slot).fontSize));
+  if (!Number.isFinite(max)) return;
+  const fits = () => name.scrollHeight <= slot.clientHeight && name.scrollWidth <= slot.clientWidth;
+  if (fits()) return;
+  let low = 12, high = Math.max(12, max), best = 12;
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    name.style.fontSize = mid + 'px';
+    if (fits()) {best = mid;low = mid + 1;}
+    else high = mid - 1;
+  }
+  name.style.fontSize = best + 'px';
+}
+function setCeremonyWinner(value) {
+  $('ceremonyWinnerText').textContent = value;
+  fitCeremonyWinner();
+}
 function renderCeremony() {
   $('ceremonySpecialIntro').classList.add('hidden');
   els.nextAwardBtn.classList.remove('hidden');
@@ -816,7 +839,7 @@ function renderCeremony() {
     els.ceremonyProgress.textContent = '0 / 0';
     els.ceremonyAwardName.textContent = '등록된 상이 없어요';
     els.ceremonyQuestion.textContent = '관리자 페이지에서 시상 항목을 추가해주세요.';
-    els.ceremonyWinner.textContent = '—';
+    setCeremonyWinner('—');
     els.ceremonyVotes.textContent = '';
     els.revealWinnerBtn.disabled = true;
     els.prevAwardBtn.disabled = true;
@@ -848,17 +871,17 @@ function renderCeremony() {
 
   if (!ceremonyRevealed) {
     els.winnerBox.classList.add('locked');
-    els.ceremonyWinner.textContent = '?';
+    setCeremonyWinner('?');
     els.ceremonyVotes.textContent = '결과를 공개해주세요';
     els.revealWinnerBtn.textContent = '✨ 수상자 공개';
     return;
   }
   els.winnerBox.classList.remove('locked');
   if (!winners.length) {
-    els.ceremonyWinner.textContent = '아직 투표 없음';
+    setCeremonyWinner('아직 투표 없음');
     els.ceremonyVotes.textContent = '응답이 들어오면 여기서 공개돼요';
   } else {
-    els.ceremonyWinner.textContent = winners.map(w => w.name).join(' · ');
+    setCeremonyWinner(winners.map(w => w.name).join(' · '));
     els.ceremonyVotes.textContent = q.kind==='special' ? (winners.length>1?'특별상 · 공동 수상':'특별상') : (winners.length > 1 ? `공동 수상 · ${topCount}표` : `${topCount}표`);
   }
   els.revealWinnerBtn.textContent = '🎉 공개 완료';
@@ -929,5 +952,10 @@ els.prevAwardBtn.onclick = () => moveCeremony(-1);
 els.nextAwardBtn.onclick = () => moveCeremony(1);
 document.querySelectorAll('.tab').forEach(btn => btn.onclick = () => switchTab(btn.dataset.tab));
 document.addEventListener('click', e => { if (!e.target.closest('.autocomplete-wrap')) closeAutocompleteMenus(); });
+window.addEventListener('resize', fitCeremonyWinner);
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(fitCeremonyWinner).observe(els.ceremonyWinner);
+}
+if (document.fonts?.ready) document.fonts.ready.then(fitCeremonyWinner);
 window.addEventListener('hashchange', route);
 route();
