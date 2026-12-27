@@ -803,7 +803,7 @@ function fitCeremonyWinner() {
   name.style.fontSize = '';
   const max = Math.floor(parseFloat(getComputedStyle(slot).fontSize));
   if (!Number.isFinite(max)) return;
-  const fits = () => name.scrollHeight <= slot.clientHeight && name.scrollWidth <= slot.clientWidth;
+  const fits = () => name.scrollHeight <= slot.clientHeight && name.scrollWidth <= slot.clientWidth && slot.scrollHeight <= slot.clientHeight && slot.scrollWidth <= slot.clientWidth;
   if (fits()) return;
   let low = 12, high = Math.max(12, max), best = 12;
   while (low <= high) {

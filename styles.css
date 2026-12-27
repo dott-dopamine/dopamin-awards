@@ -65,3 +65,6 @@
 #ceremonyWinnerText{display:block;width:100%;min-width:0;line-height:1.05;word-break:keep-all;overflow-wrap:anywhere;text-align:center}
 #ceremonyAwardContent .ceremony-votes{min-height:26px;line-height:26px}
 #revealWinnerBtn{width:min(220px,100%);min-height:56px;flex-shrink:0}
+
+@media(max-height:850px) and (min-width:721px){.ceremony-stage:has(#ceremonyAwardContent:not(.hidden)){padding-block:20px}#ceremonyAwardContent>.trophy{margin:12px 0 6px}#ceremonyAwardContent .winner-box{margin-top:34px}}
+@media(max-height:600px){.ceremony-stage:has(#ceremonyAwardContent:not(.hidden)){padding-block:12px}#ceremonyAwardContent>.trophy{font-size:36px;margin:6px 0 4px}#ceremonyAwardContent .ceremony-award{font-size:clamp(28px,5vw,44px)}#ceremonyAwardContent .ceremony-question{font-size:16px;margin-top:8px}#ceremonyAwardContent .winner-box{margin:16px auto 12px;padding:12px 16px}#ceremonyWinner{height:76px;font-size:clamp(32px,6vw,60px)}#ceremonyAwardContent .winner-label{margin-bottom:6px}#ceremonyAwardContent .ceremony-votes{margin-top:6px;min-height:22px;line-height:22px}#revealWinnerBtn{min-height:44px;padding:10px 16px}}
