@@ -781,7 +781,23 @@ async function resetAll() {
   showToast('질문, 설정, 투표를 기본 상태로 초기화했어요.');
 }
 
+// Insert a presentation-only transition; keep configured award order and counts.
+function ceremonySlides(items = ceremonyItems()) {
+  const slides = [];
+  const hasVote = items.some(q => q.kind === 'vote');
+  let inserted = false;
+  items.forEach((q, awardIndex) => {
+    if (hasVote && q.kind === 'special' && !inserted) {
+      slides.push({ kind: 'specialIntro' });
+      inserted = true;
+    }
+    slides.push({ kind: 'award', award: q, awardIndex });
+  });
+  return slides;
+}
 function renderCeremony() {
+  $('ceremonySpecialIntro').classList.add('hidden');
+  els.nextAwardBtn.classList.remove('hidden');
   if (ceremonyIntroMode) {
     els.ceremonyIntro.classList.remove('hidden');
     els.ceremonyAwardContent.classList.add('hidden');
@@ -795,7 +811,8 @@ function renderCeremony() {
   els.ceremonyNav.classList.remove('hidden');
 
   const questions = ceremonyItems();
-  if (!questions.length) {
+  const slides = ceremonySlides(questions);
+  if (!slides.length) {
     els.ceremonyProgress.textContent = '0 / 0';
     els.ceremonyAwardName.textContent = '등록된 상이 없어요';
     els.ceremonyQuestion.textContent = '관리자 페이지에서 시상 항목을 추가해주세요.';
@@ -806,17 +823,27 @@ function renderCeremony() {
     els.nextAwardBtn.disabled = true;
     return;
   }
-  ceremonyIndex = Math.max(0, Math.min(ceremonyIndex, questions.length - 1));
-  const q = questions[ceremonyIndex];
+  ceremonyIndex = Math.max(0, Math.min(ceremonyIndex, slides.length - 1));
+  const slide = slides[ceremonyIndex];
+  if (slide.kind === 'specialIntro') {
+    els.ceremonyAwardContent.classList.add('hidden');
+    $('ceremonySpecialIntro').classList.remove('hidden');
+    els.ceremonyProgress.textContent = '특별상';
+    els.prevAwardBtn.disabled = ceremonyIndex === 0;
+    els.nextAwardBtn.classList.add('hidden');
+    els.revealWinnerBtn.disabled = true;
+    return;
+  }
+  const q = slide.award;
   const ranked = q.kind==='special' ? [] : rankedResponses(questionResponses(q.id));
   const topCount = ranked[0]?.count || 0;
   const winners = ceremonyWinners(q,ranked);
 
-  els.ceremonyProgress.textContent = `${ceremonyIndex + 1} / ${questions.length}`;
+  els.ceremonyProgress.textContent = `${slide.awardIndex + 1} / ${questions.length}`;
   els.ceremonyAwardName.textContent = q.award_name;
   els.ceremonyQuestion.textContent = q.title;
   els.prevAwardBtn.disabled = ceremonyIndex === 0;
-  els.nextAwardBtn.disabled = ceremonyIndex === questions.length - 1;
+  els.nextAwardBtn.disabled = ceremonyIndex === slides.length - 1;
   els.revealWinnerBtn.disabled = false;
 
   if (!ceremonyRevealed) {
@@ -837,8 +864,8 @@ function renderCeremony() {
   els.revealWinnerBtn.textContent = '🎉 공개 완료';
 }
 function moveCeremony(dir) {
-  const questions = ceremonyItems();
-  ceremonyIndex = Math.max(0, Math.min(ceremonyIndex + dir, questions.length - 1));
+  const slides = ceremonySlides();
+  ceremonyIndex = Math.max(0, Math.min(ceremonyIndex + dir, slides.length - 1));
   ceremonyRevealed = false;
   renderCeremony();
 }
@@ -896,6 +923,7 @@ els.resetAllBtn.onclick = resetAll;
 els.ceremonyBtn.onclick = async () => { ceremonyIndex = 0; ceremonyRevealed = false; ceremonyIntroMode = true; goTo('ceremony'); };
 els.ceremonyBackBtn.onclick = () => goTo('admin');
 els.startCeremonyBtn.onclick = () => { ceremonyIntroMode = false; ceremonyIndex = 0; ceremonyRevealed = false; renderCeremony(); };
+$('startSpecialCeremonyBtn').onclick = () => moveCeremony(1);
 els.revealWinnerBtn.onclick = () => { ceremonyRevealed = true; renderCeremony(); };
 els.prevAwardBtn.onclick = () => moveCeremony(-1);
 els.nextAwardBtn.onclick = () => moveCeremony(1);
