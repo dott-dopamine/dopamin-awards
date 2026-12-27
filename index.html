@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>DOPAMIN AWARDS</title>
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=12" />
 </head>
 <body>
   <main class="wrap">
@@ -68,6 +68,7 @@
         <button class="tab active" data-tab="questionsTab" type="button">질문 관리</button>
         <button class="tab" data-tab="membersTab" type="button">회원 명단 <span id="memberCountBadge" class="badge">0</span></button>
         <button class="tab" data-tab="resultsTab" type="button">투표 결과 <span id="voteCountBadge" class="badge">0</span></button>
+        <button class="tab" data-tab="specialTab" type="button">지정상 관리</button>
         <button class="tab" data-tab="settingsTab" type="button">설정</button>
       </nav>
 
@@ -135,6 +136,21 @@
           </div>
           <div id="resultsList" class="results-list"></div>
         </div>
+      </section>
+
+      <section id="specialTab" class="tab-panel hidden">
+        <div class="card">
+          <div class="section-head"><div><h2 id="specialFormTitle">지정상 추가</h2><p>투표와 별개로 시상식에서만 공개되는 상입니다.</p></div></div>
+          <form id="specialForm" class="special-form">
+            <div><label for="specialName">상 이름</label><input class="input" id="specialName" maxlength="40" required placeholder="예: 특별공로상 🏆"></div>
+            <div><label for="specialTitle">한 줄 설명</label><input class="input" id="specialTitle" maxlength="100" required placeholder="시상식에 표시할 설명"></div>
+            <div><label for="specialWinner1">수상자</label><div class="autocomplete-wrap"><input class="input" id="specialWinner1" maxlength="30" required autocomplete="off" placeholder="회원 이름 검색"><div class="autocomplete-menu hidden"></div></div></div>
+            <div><label for="specialWinner2">공동수상자 (선택)</label><div class="autocomplete-wrap"><input class="input" id="specialWinner2" maxlength="30" autocomplete="off" placeholder="없으면 비워두세요"><div class="autocomplete-menu hidden"></div></div></div>
+            <div><label for="specialOrder">시상식 순서</label><input class="input" id="specialOrder" type="number" min="1" max="10000" step="1" required><p class="sub-hint">전체 시상 순서 기준. 마지막에 넣으려면 마지막 번호를 입력하세요.</p></div>
+            <div class="special-form-actions"><button class="primary" id="saveSpecialBtn" type="submit">지정상 저장</button><button class="ghost hidden" id="cancelSpecialBtn" type="button">수정 취소</button></div>
+          </form>
+        </div>
+        <div class="card"><div class="section-head"><div><h2>시상식 진행 순서</h2><p>일반 투표상과 지정상을 함께 확인합니다. 지정상만 이곳에서 수정·숨김·삭제할 수 있습니다.</p></div></div><div id="specialList" class="admin-list"></div></div>
       </section>
 
       <section id="settingsTab" class="tab-panel hidden">
@@ -213,6 +229,6 @@
   <div id="toast" class="toast" aria-live="polite"></div>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
-  <script src="app.js"></script>
+  <script src="app.js?v=12"></script>
 </body>
 </html>

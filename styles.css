@@ -39,3 +39,14 @@
 .pair-answer-label{font-size:12px;font-weight:800;color:var(--muted);margin:0 0 7px 2px}
 .pair-answer-hint{font-size:12px;color:var(--accent);font-weight:700;margin-top:9px}
 @media(max-width:620px){.pair-answer-grid{grid-template-columns:1fr}}
+
+/* V12 ceremony admin only */
+.special-form{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.special-form>div{min-width:0}
+.special-form-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.special-form .autocomplete-wrap:focus-within{z-index:210}
+.special-list-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px;border:1px solid var(--line);border-radius:14px}
+.special-list-row p{font-size:12px}
+.tie-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;margin-top:16px;padding:14px;border:1px solid var(--line);border-radius:14px;background:#faf9ff}
+.tie-controls label,.tie-controls p{grid-column:1/-1;margin:0}
+@media(max-width:620px){.special-form,.tie-controls{grid-template-columns:1fr}.special-list-row{align-items:stretch;flex-direction:column}.special-form-actions button,.tie-controls button{flex:1;width:100%}}
