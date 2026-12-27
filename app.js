@@ -451,7 +451,7 @@ async function loadAdminData() {
   adminAnswers = aRes.data || [];
   const [specialRes, overrideRes] = await Promise.all([
     sb.from('awards_special_awards').select('*').order('sort_order').order('created_at').order('id'),
-    sb.from('awards_winner_overrides').select('question_id,winner_name')
+    sb.from('awards_winner_overrides').select('question_id,winner_name,excluded_name')
   ]);
   ceremonyDataReady = !specialRes.error && !overrideRes.error;
   specialAwards = ceremonyDataReady ? (specialRes.data || []) : [];
@@ -606,13 +606,23 @@ function ceremonyItems() {
 function topCandidates(ranked) {
   return ranked.filter(item => item.count > 0 && item.count === ranked[0]?.count);
 }
+function supportsRunnerUp(q) {
+  return String(q.award_name || '').startsWith('분위기 하드캐리상');
+}
+function runnerUpCandidates(q, ranked, excludedName) {
+  if (!supportsRunnerUp(q) || !excludedName || !topCandidates(ranked).some(x=>normalizeName(x.name)===normalizeName(excludedName))) return [];
+  return topCandidates(ranked.filter(x=>normalizeName(x.name)!==normalizeName(excludedName)));
+}
 function ceremonyWinners(q, ranked) {
   if (q.kind==='special') return q.winners.map(name=>({name,count:null}));
   const tops=topCandidates(ranked);
   const saved=winnerOverrides.find(x=>x.question_id===q.id);
-  const chosen=!settings.voting_open && tops.length>1 && saved
-    ? tops.find(x=>normalizeName(x.name)===normalizeName(saved.winner_name)) : null;
-  return chosen ? [chosen] : tops;
+  if (!settings.voting_open && saved) {
+    const eligible=saved.excluded_name ? runnerUpCandidates(q,ranked,saved.excluded_name) : (tops.length>1 ? tops : []);
+    const chosen=eligible.find(x=>normalizeName(x.name)===normalizeName(saved.winner_name));
+    if(chosen)return [chosen];
+  }
+  return tops;
 }
 function resetSpecialForm() {
   editingSpecialId=null;
@@ -694,9 +704,55 @@ async function saveSpecial(e) {
     resetSpecialForm();await loadAdminData();$('specialOrder').value=ceremonyItems().length+1;showToast('지정상을 저장했어요.');
   }catch(e){console.error(e);showToast('지정상을 저장하지 못했어요.');}finally{ceremonySaving=false;setBusy($('saveSpecialBtn'),false,'저장 중...','지정상 저장');}
 }
+
+function addRunnerUpControls(block,q,ranked) {
+  const tops=topCandidates(ranked);
+  const saved=winnerOverrides.find(x=>x.question_id===q.id);
+  const panel=document.createElement('div');panel.className='tie-controls';
+  const title=document.createElement('label');title.textContent='수상자 지정 (시상식용)';
+  const excludeLabel=document.createElement('label');excludeLabel.textContent='수상 제외 후보 (운영진 등)';
+  const exclude=document.createElement('select');exclude.className='input';exclude.setAttribute('aria-label',excludeLabel.textContent);exclude.style.gridColumn='1/-1';
+  exclude.add(new Option('제외 없음',''));
+  tops.forEach(t=>exclude.add(new Option(t.name+' · '+t.count+'표',t.name)));
+  if(saved?.excluded_name){const t=tops.find(x=>normalizeName(x.name)===normalizeName(saved.excluded_name));if(t)exclude.value=t.name;}
+  const winnerLabel=document.createElement('label');winnerLabel.textContent='시상식 수상자';
+  const select=document.createElement('select');select.className='input';select.setAttribute('aria-label',winnerLabel.textContent);
+  const button=document.createElement('button');button.type='button';button.className='primary small';button.textContent='저장';
+  const help=document.createElement('p');help.className='sub-hint';
+  function refresh(restore=false){
+    const eligible=exclude.value?runnerUpCandidates(q,ranked,exclude.value):tops;
+    select.replaceChildren();
+    if(!exclude.value)select.add(new Option(tops.length>1?'공동 수상 (기본)':'득표 1위 (기본)',''));
+    if(exclude.value||tops.length>1)eligible.forEach(t=>select.add(new Option(t.name+' · '+t.count+'표',t.name)));
+    if(restore&&saved){const m=eligible.find(t=>normalizeName(t.name)===normalizeName(saved.winner_name));if(m&&Array.from(select.options).some(o=>o.value===m.name))select.value=m.name;}
+    button.disabled=!select.options.length;
+    help.textContent=exclude.value?'제외한 후보의 득표수는 그대로 보존됩니다. 나머지 후보 중 최다 득표자를 수상자로 지정할 수 있어요.':'실제 득표수와 순위는 유지됩니다. 제외 없음을 저장하면 원래 결과로 돌아갑니다.';
+  }
+  exclude.onchange=()=>refresh();
+  refresh(true);
+  button.onclick=async()=>{
+    if(ceremonySaving)return;
+    const excluded_name=exclude.value||null,winner_name=select.value;
+    const eligible=excluded_name?runnerUpCandidates(q,ranked,excluded_name):tops;
+    if(excluded_name&&!winner_name)return;
+    if(winner_name&&!eligible.some(t=>t.name===winner_name))return;
+    ceremonySaving=true;button.disabled=true;
+    try{
+      const r=winner_name?await sb.from('awards_winner_overrides').upsert({question_id:q.id,winner_name,excluded_name,updated_at:new Date().toISOString()},{onConflict:'question_id'}).select('question_id').single()
+        :await sb.from('awards_winner_overrides').delete().eq('question_id',q.id);
+      if(r.error)throw r.error;
+      await loadAdminData();showToast(winner_name?'시상식 수상자를 지정했어요.':'원래 투표 결과로 되돌렸어요.');
+    }catch(e){console.error(e);showToast('수상자 지정을 저장하지 못했어요.');}finally{ceremonySaving=false;button.disabled=false;}
+  };
+  panel.append(title,excludeLabel,exclude,winnerLabel,select,button,help);
+  block.append(panel);
+}
+
 function addTieControls(block,q,ranked) {
   const tops=topCandidates(ranked);
-  if(!ceremonyDataReady || settings.voting_open || tops.length<2)return;
+  if(!ceremonyDataReady || settings.voting_open)return;
+  if(supportsRunnerUp(q) && ranked.length>1){addRunnerUpControls(block,q,ranked);return;}
+  if(tops.length<2)return;
   const panel=document.createElement('div');panel.className='tie-controls';
   const label=document.createElement('label');label.textContent='동률 수상자 지정 (시상식용)';
   const select=document.createElement('select');select.className='input';select.setAttribute('aria-label',label.textContent);
@@ -713,7 +769,7 @@ function addTieControls(block,q,ranked) {
     if(winner_name && !tops.some(t=>t.name===winner_name))return;
     ceremonySaving=true;button.disabled=true;
     try{
-      const r=winner_name ? await sb.from('awards_winner_overrides').upsert({question_id:q.id,winner_name,updated_at:new Date().toISOString()},{onConflict:'question_id'}).select('question_id').single()
+      const r=winner_name ? await sb.from('awards_winner_overrides').upsert({question_id:q.id,winner_name,excluded_name:null,updated_at:new Date().toISOString()},{onConflict:'question_id'}).select('question_id').single()
         : await sb.from('awards_winner_overrides').delete().eq('question_id',q.id);
       if(r.error)throw r.error;
       await loadAdminData();showToast(winner_name?'시상식 수상자를 지정했어요.':'공동 수상으로 되돌렸어요.');
@@ -882,7 +938,7 @@ function renderCeremony() {
     els.ceremonyVotes.textContent = '응답이 들어오면 여기서 공개돼요';
   } else {
     setCeremonyWinner(winners.map(w => w.name).join(' · '));
-    els.ceremonyVotes.textContent = q.kind==='special' ? (winners.length>1?'특별상 · 공동 수상':'특별상') : (winners.length > 1 ? `공동 수상 · ${topCount}표` : `${topCount}표`);
+    els.ceremonyVotes.textContent = q.kind==='special' ? (winners.length>1?'특별상 · 공동 수상':'특별상') : (winners.length > 1 ? `공동 수상 · ${winners[0].count}표` : `${winners[0].count}표`);
   }
   els.revealWinnerBtn.textContent = '🎉 공개 완료';
 }
