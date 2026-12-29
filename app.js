@@ -607,7 +607,7 @@ function topCandidates(ranked) {
   return ranked.filter(item => item.count > 0 && item.count === ranked[0]?.count);
 }
 function supportsRunnerUp(q) {
-  return String(q.award_name || '').startsWith('분위기 하드캐리상');
+  return ['분위기 하드캐리상','쫄보 대장상'].some(name=>String(q.award_name || '').startsWith(name));
 }
 function runnerUpCandidates(q, ranked, excludedName) {
   if (!supportsRunnerUp(q) || !excludedName || !topCandidates(ranked).some(x=>normalizeName(x.name)===normalizeName(excludedName))) return [];
